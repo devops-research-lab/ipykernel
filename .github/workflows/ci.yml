@@ -1,266 +1,251 @@
 name: ipykernel tests
-
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-  schedule:
-    - cron: "0 0 * * *"
-
+  push: null
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 defaults:
   run:
     shell: bash -eux {0}
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os:
+        - ubuntu-latest
+        - windows-latest
+        - macos-latest
         qt:
-          - qt5
-          - qt6
+        - qt5
+        - qt6
         python-version:
-          - "3.11"
-          - "3.12"
-          - "3.13"
-          - "3.14"
-          # 3.14t needs a jupyter-core release
-          # - "3.14t"
-          - "pypy-3.11"
+        - '3.11'
+        - '3.12'
+        - '3.13'
+        - '3.14'
+        - pypy-3.11
         exclude:
-          # qt6 not supported on 3.14 yet
-          - python-version: "3.14"
-            qt: qt6
-          - python-version: "3.13"
-            qt: qt5
-          - python-version: "3.12"
-            qt: qt5
-          - python-version: "3.11"
-            qt: qt5
-
+        - python-version: '3.14'
+          qt: qt6
+        - python-version: '3.13'
+          qt: qt5
+        - python-version: '3.12'
+          qt: qt5
+        - python-version: '3.11'
+          qt: qt5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: set qt env
+      run: 'echo "QT=${{ matrix.qt }}" >> $GITHUB_ENV
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
+        '
+      shell: bash
+    - name: Install hatch
+      run: 'python --version
 
-      - name: set qt env
-        run: |
-          echo "QT=${{ matrix.qt }}" >> $GITHUB_ENV
-        shell: bash
+        python -m pip install hatch
 
-      - name: Install hatch
-        run: |
-          python --version
-          python -m pip install hatch
+        '
+    - name: Run the tests
+      timeout-minutes: 15
+      if: ${{ !startsWith( matrix.python-version, 'pypy' ) && !startsWith(matrix.os, 'windows') }}
+      run: 'hatch run cov:test --cov-fail-under 50
 
-      - name: Run the tests
-        timeout-minutes: 15
-        if: ${{ !startsWith( matrix.python-version, 'pypy' ) && !startsWith(matrix.os, 'windows') }}
-        run: |
-          hatch run cov:test --cov-fail-under 50
+        '
+    - name: Run the tests on pypy
+      timeout-minutes: 15
+      if: ${{ startsWith( matrix.python-version, 'pypy' ) }}
+      run: 'hatch run test:nowarn --ignore=tests/test_debugger.py
 
-      - name: Run the tests on pypy
-        timeout-minutes: 15
-        if: ${{ startsWith( matrix.python-version, 'pypy' ) }}
-        run: |
-          hatch run test:nowarn --ignore=tests/test_debugger.py
+        '
+    - name: Run the tests on Windows
+      timeout-minutes: 15
+      if: ${{ !startsWith( matrix.python-version, 'pypy' ) && startsWith(matrix.os, 'windows') }}
+      run: 'hatch run cov:nowarn
 
-      - name: Run the tests on Windows
-        timeout-minutes: 15
-        if: ${{ !startsWith( matrix.python-version, 'pypy' ) && startsWith(matrix.os, 'windows') }}
-        run: |
-          hatch run cov:nowarn
+        '
+    - name: Check Launcher
+      run: 'pip install .
 
-      - name: Check Launcher
-        run: |
-          pip install .
-          cd $HOME
-          python -m ipykernel_launcher --help
+        cd $HOME
 
-      - uses: jupyterlab/maintainer-tools/.github/actions/upload-coverage@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
+        python -m ipykernel_launcher --help
 
+        '
+    - uses: jupyterlab/maintainer-tools/.github/actions/upload-coverage@671111fac0b243881046be79ceaec7f7072f7089
   coverage:
     runs-on: ubuntu-latest
     needs:
-      - build
+    - build
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jupyterlab/maintainer-tools/.github/actions/report-coverage@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-        with:
-          fail_under: 80
-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/report-coverage@671111fac0b243881046be79ceaec7f7072f7089
+      with:
+        fail_under: 80
   test_lint:
     name: Test Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - name: Check mypy deps are in sync with project deps
+      run: hatch run typing:check
+    - name: Run Linters
+      run: 'hatch run typing:test
 
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-      - name: Check mypy deps are in sync with project deps
-        run: hatch run typing:check
+        hatch run lint:build
 
-      - name: Run Linters
-        run: |
-          hatch run typing:test
-          hatch run lint:build
-          pipx run interrogate -vv .
-          pipx run doc8 --max-line-length=200
+        pipx run interrogate -vv .
 
+        pipx run doc8 --max-line-length=200
+
+        '
   check_release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-
-      - uses: jupyter-server/jupyter_releaser/.github/actions/check-release@0af753d500ad508b30928ae9db05290c15579dc0 # v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - uses: jupyter-server/jupyter_releaser/.github/actions/check-release@0af753d500ad508b30928ae9db05290c15579dc0
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
   test_docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+      with:
+        python_version: '3.14'
+    - name: Build API docs
+      run: 'hatch run docs:api
 
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-        with:
-          python_version: "3.14"
+        # If this fails run `hatch run docs:api` locally
 
-      - name: Build API docs
-        run: |
-          hatch run docs:api
-          # If this fails run `hatch run docs:api` locally
-          # and commit.
-          git status --porcelain
-          git status -s | grep "A" && exit 1
-          git status -s | grep "M" && exit 1
-          echo "API docs done"
-      - run: hatch run docs:build
+        # and commit.
 
+        git status --porcelain
+
+        git status -s | grep "A" && exit 1
+
+        git status -s | grep "M" && exit 1
+
+        echo "API docs done"
+
+        '
+    - run: hatch run docs:build
   test_without_debugpy:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        python-version: ["3.11"]
+        os:
+        - ubuntu-latest
+        python-version:
+        - '3.11'
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Base Setup
+      uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - name: Install the Python dependencies without debugpy
+      run: 'pip install . --group test
 
-      - name: Base Setup
-        uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
+        pip uninstall --yes debugpy
 
-      - name: Install the Python dependencies without debugpy
-        run: |
-          pip install . --group test
-          pip uninstall --yes debugpy
+        '
+    - name: List installed packages
+      run: 'pip freeze
 
-      - name: List installed packages
-        run: |
-          pip freeze
-
-      - name: Run the tests
-        timeout-minutes: 15
-        run: pytest -W default -vv
-
+        '
+    - name: Run the tests
+      timeout-minutes: 15
+      run: pytest -W default -vv
   test_miniumum_versions:
     name: Test Minimum Versions
     timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.11'
+    - name: Base Setup
+      uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+      with:
+        dependency_type: minimum
+        python_version: ${{ matrix.python-version }}
+    - name: List installed packages
+      run: 'hatch -v run test:list
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
+        '
+    - name: Run the unit tests
+      run: 'hatch -v run test:nowarn
 
-      - name: Base Setup
-        uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-        with:
-          dependency_type: minimum
-          python_version: ${{ matrix.python-version }}
-
-      - name: List installed packages
-        run: |
-          hatch -v run test:list
-
-      - name: Run the unit tests
-        run: |
-          hatch -v run test:nowarn
-
+        '
   test_prereleases:
     name: Test Prereleases
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Base Setup
+      uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+      with:
+        dependency_type: pre
+    - name: Run the tests
+      run: 'hatch run test:nowarn
 
-      - name: Base Setup
-        uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-        with:
-          dependency_type: pre
-
-      - name: Run the tests
-        run: |
-          hatch run test:nowarn
-
+        '
   make_sdist:
     name: Make SDist
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-      - uses: jupyterlab/maintainer-tools/.github/actions/make-sdist@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - uses: jupyterlab/maintainer-tools/.github/actions/make-sdist@671111fac0b243881046be79ceaec7f7072f7089
   test_sdist:
     runs-on: ubuntu-latest
-    needs: [make_sdist]
+    needs:
+    - make_sdist
     name: Install from SDist and Test
     timeout-minutes: 20
     steps:
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-      - uses: jupyterlab/maintainer-tools/.github/actions/test-sdist@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-        with:
-          package_spec: ". --group test"
-
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - uses: jupyterlab/maintainer-tools/.github/actions/test-sdist@671111fac0b243881046be79ceaec7f7072f7089
+      with:
+        package_spec: . --group test
   link_check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
-      - uses: jupyterlab/maintainer-tools/.github/actions/check-links@671111fac0b243881046be79ceaec7f7072f7089 # v1.3.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@671111fac0b243881046be79ceaec7f7072f7089
+    - uses: jupyterlab/maintainer-tools/.github/actions/check-links@671111fac0b243881046be79ceaec7f7072f7089
